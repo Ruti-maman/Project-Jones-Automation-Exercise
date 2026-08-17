@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Playwright
+/test-results/
+/playwright-report/
+/playwright/.cache/
+
+# Runtime output
+screenshots/
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Editor/tooling
+.vscode/
+.idea/
+.claude/
