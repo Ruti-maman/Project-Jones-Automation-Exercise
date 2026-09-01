@@ -53,11 +53,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb ffmpeg
           Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
-          for i in $(seq 1 30); do
-            xdpyinfo -display :99 >/dev/null 2>&1 && break
-            sleep 0.5
+          # Wait on the X socket rather than xdpyinfo: that lives in x11-utils,
+          # which the runner does not ship, and under `set -e` a missing binary
+          # kills the step before Xvfb has said anything at all.
+          for i in $(seq 1 40); do
+            [ -S /tmp/.X11-unix/X99 ] && break
+            sleep 0.25
           done
-          xdpyinfo -display :99 >/dev/null
+          test -S /tmp/.X11-unix/X99
 
       - name: Record the run
         id: run
