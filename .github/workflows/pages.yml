@@ -1,0 +1,116 @@
+name: Run the automation and publish the recording
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Once a week, so the page shows whether the test still passes against the
+    # live site rather than a result frozen on the day it was written.
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      # The script fills the form with Ruth's real phone and email. That is fine
+      # in a repo she chose to publish, but this run gets recorded and put on a
+      # portfolio page, so the recording uses neutral contact details instead.
+      # Only the data changes - the flow, locators and assertions are untouched.
+      - name: Use neutral contact details in the recording
+        run: |
+          sed -i \
+            -e 's|email: "[^"]*"|email: "demo@example.com"|' \
+            -e 's|phone: "[^"]*"|phone: "050-0000000"|' \
+            form-automation.js
+          grep -n 'email:\|phone:' form-automation.js
+
+      # The script launches with headless:false and slowMo on purpose - it was
+      # written to be watched. A virtual display gives it a real screen in CI,
+      # and ffmpeg films that screen, so the page shows the actual run.
+      - name: Start a virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb ffmpeg
+          Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
+          for i in $(seq 1 30); do
+            xdpyinfo -display :99 >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+          xdpyinfo -display :99 >/dev/null
+
+      - name: Record the run
+        id: run
+        run: |
+          ffmpeg -nostdin -loglevel error -y \
+                 -f x11grab -video_size 1280x800 -framerate 15 -i :99 \
+                 -codec:v libx264 -preset veryfast -pix_fmt yuv420p \
+                 run.mp4 & echo $! > ffmpeg.pid
+
+          set +e
+          DISPLAY=:99 node form-automation.js 2>&1 | tee run.log
+          code=${PIPESTATUS[0]}
+          set -e
+
+          sleep 2
+          # SIGINT, not SIGKILL - ffmpeg has to write the moov atom or the
+          # mp4 comes out unplayable.
+          kill -INT "$(cat ffmpeg.pid)" 2>/dev/null || true
+          wait "$(cat ffmpeg.pid)" 2>/dev/null || true
+
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          echo "The script exited with $code"
+
+      - name: Assemble the site
+        if: always()
+        run: |
+          mkdir -p _site/screenshots
+          cp docs/index.html _site/index.html
+          cp run.mp4  _site/ 2>/dev/null || echo "no recording produced"
+          cp run.log  _site/ 2>/dev/null || echo "no log produced"
+          cp screenshots/*.png _site/screenshots/ 2>/dev/null || echo "no screenshots produced"
+          printf '{"exit_code":%s,"run_at":"%s","run_url":"%s"}\n' \
+            "${{ steps.run.outputs.exit_code || 1 }}" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            > _site/result.json
+          touch _site/.nojekyll
+          ls -la _site _site/screenshots
+
+      - uses: actions/configure-pages@v5
+        if: always()
+      - uses: actions/upload-pages-artifact@v3
+        if: always()
+        with:
+          path: _site
+
+  deploy:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
