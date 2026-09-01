@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>אוטומציית טופס — ההרצה</title>
+<style>
+  :root{
+    --bg:#0e1016; --panel:#141924; --line:#242a38;
+    --ink:#e7e9ee; --dim:#98a0b3; --accent:#4FD68F; --bad:#F2718F;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.6 "Segoe UI",system-ui,-apple-system,Arial,sans-serif}
+  .wrap{max-width:1060px;margin-inline:auto;padding:1.5rem 1.3rem 3rem}
+
+  h1{margin:0 0 .3rem;font-size:1.45rem;letter-spacing:-.01em}
+  h1 b{color:var(--accent);font-weight:600}
+  .sub{margin:0 0 1.1rem;color:var(--dim);font-size:.93rem;max-width:66ch}
+  a{color:var(--accent)}
+
+  .verdict{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;
+           padding:.65rem .9rem;border:1px solid var(--line);border-radius:10px;
+           background:var(--panel);font-size:.9rem;margin-block-end:1.3rem}
+  .dot{width:.6rem;height:.6rem;border-radius:50%;background:var(--dim);flex:none}
+  .verdict.ok  .dot{background:var(--accent);box-shadow:0 0 0 4px rgba(79,214,143,.15)}
+  .verdict.bad .dot{background:var(--bad);box-shadow:0 0 0 4px rgba(242,113,143,.15)}
+  .verdict .when{color:var(--dim);margin-inline-start:auto;font-size:.83rem}
+
+  h2{font-size:.82rem;text-transform:uppercase;letter-spacing:.11em;
+     color:var(--dim);font-weight:600;margin:1.8rem 0 .7rem}
+
+  /* Fixed 16:10 - the same shape the recording was filmed at, so the video
+     never letterboxes and never stretches. */
+  .screen{aspect-ratio:16/10;width:100%;background:#000;border-radius:12px;
+          overflow:hidden;border:1px solid var(--line)}
+  .screen video{width:100%;height:100%;display:block;object-fit:contain}
+  .screen .none{width:100%;height:100%;display:grid;place-items:center;
+                color:var(--dim);font-style:italic;font-size:.9rem}
+
+  pre{margin:0;padding:.9rem 1rem;background:#0b0e14;border:1px solid var(--line);
+      border-radius:10px;overflow:auto;max-height:22rem;
+      font:12.5px/1.7 ui-monospace,"Cascadia Code",Consolas,monospace;
+      color:#cfd6e4;direction:ltr;text-align:left;white-space:pre-wrap}
+  pre .ok{color:var(--accent)} pre .er{color:var(--bad)}
+
+  .shots{display:grid;gap:.9rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+  figure{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;
+         background:var(--panel)}
+  figure img{width:100%;display:block;aspect-ratio:16/10;object-fit:cover;
+             object-position:top center;background:#fff}
+  figcaption{padding:.5rem .75rem;color:var(--dim);font-size:.82rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>אוטומציית טופס <b>מקצה לקצה</b></h1>
+  <p class="sub">
+    הסקריפט הזה לא מוצג — הוא <b>רץ</b>. בכל דחיפה לריפו, ופעם בשבוע מעבר לזה,
+    GitHub Actions מריץ את <code dir="ltr">form-automation.js</code> מול האתר החי,
+    מצלם את המסך תוך כדי, ומעלה לכאן את ההקלטה, הלוג וצילומי המסך של אותה הרצה.
+    <a href="https://github.com/Ruti-maman/Project-Jones-Automation-Exercise">הקוד בגיטהאב ↗</a>
+  </p>
+
+  <div class="verdict" id="verdict">
+    <span class="dot"></span><span id="verdictText">בודק את תוצאת ההרצה…</span>
+    <span class="when" id="when"></span>
+  </div>
+
+  <h2>ההרצה עצמה</h2>
+  <div class="screen" id="screen">
+    <video id="vid" controls autoplay muted loop playsinline preload="metadata"></video>
+  </div>
+
+  <h2>הפלט</h2>
+  <pre id="log">טוען…</pre>
+
+  <h2>צילומי המסך שהסקריפט שמר</h2>
+  <div class="shots">
+    <figure>
+      <img src="./screenshots/form-before-submit.png" alt="הטופס אחרי מילוי, לפני שליחה" loading="lazy">
+      <figcaption>הטופס מלא — רגע לפני השליחה</figcaption>
+    </figure>
+    <figure>
+      <img src="./screenshots/thank-you-page.png" alt="עמוד התודה אחרי שליחה" loading="lazy">
+      <figcaption>עמוד התודה — האימות שההרצה הצליחה</figcaption>
+    </figure>
+  </div>
+
+</div>
+
+<script>
+var vid = document.getElementById("vid");
+vid.src = "./run.mp4";
+vid.addEventListener("error", function(){
+  document.getElementById("screen").innerHTML =
+    '<div class="none">ההקלטה לא נוצרה בהרצה האחרונה</div>';
+});
+
+fetch("./result.json")
+  .then(function(r){ return r.ok ? r.json() : Promise.reject(new Error("no result")); })
+  .then(function(res){
+    var ok = res.exit_code === 0;
+    var v  = document.getElementById("verdict");
+    v.className = "verdict " + (ok ? "ok" : "bad");
+    document.getElementById("verdictText").innerHTML = ok
+      ? 'ההרצה האחרונה <b>עברה</b> — הטופס נשלח והסקריפט אימת שהגיע לעמוד התודה.'
+      : 'ההרצה האחרונה <b>נכשלה</b> (קוד ' + res.exit_code + '). הלוג למטה מראה איפה.';
+    var when = document.getElementById("when");
+    when.innerHTML = 'רצה ב-' + res.run_at.replace("T", " ").replace("Z", " UTC")
+                   + ' · <a href="' + res.run_url + '">ההרצה ב-Actions ↗</a>';
+  })
+  .catch(function(){
+    document.getElementById("verdictText").textContent = "אין תוצאה זמינה מההרצה האחרונה.";
+  });
+
+fetch("./run.log")
+  .then(function(r){ return r.ok ? r.text() : Promise.reject(new Error("no log")); })
+  .then(function(txt){
+    var esc = txt.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    document.getElementById("log").innerHTML = esc
+      .replace(/^(SUCCESS.*)$/gm, '<span class="ok">$1</span>')
+      .replace(/^(Automation failed.*)$/gm, '<span class="er">$1</span>');
+  })
+  .catch(function(){
+    document.getElementById("log").textContent = "הלוג לא נשמר בהרצה האחרונה.";
+  });
+</script>
+
+</body>
+</html>
